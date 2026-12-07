@@ -22,8 +22,13 @@ known stations. No random contacts.
 - Messages to a contact are sent in one-hop relay form (`CALL>TEXT`). They are
   checksummed and the recipient's JS8Call answers with an automatic ACK, which
   shows as "Heard by". Plain directed text gets no ACK. Group messages get none.
-- Our JS8Call build carries one patch (`patches/`): its own auto-reply
-  confirmation popup appears only if no API client answers within 3 seconds.
+- Our JS8Call build carries two patches (`patches/`): its own auto-reply
+  confirmation popup appears only if no API client answers within 3 seconds,
+  and it starts minimized when `JS8_START_MINIMIZED` is set, so it doesn't
+  cover JS8 Direct. Open it from the dock for the waterfall or its errors.
+- JS8Call 3.0.3 (Qt 6) lists sound cards by PipeWire node, not ALSA name. The
+  launcher finds the nodes of the ET_AUDIO card (`pw-dump`) and saves them as
+  JS8Call's input and output.
 
 ## Screens
 

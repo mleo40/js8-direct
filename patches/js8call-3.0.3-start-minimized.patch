@@ -1,0 +1,17 @@
+diff --git a/JS8_Main/main.cpp b/JS8_Main/main.cpp
+index a30910b8..87a326af 100644
+--- a/JS8_Main/main.cpp
++++ b/JS8_Main/main.cpp
+@@ -274,7 +274,11 @@ int main(int argc, char *argv[]) {
+             // run the application UI
+             UI_Constructor w(program_version(), temp_dir, multiple,
+                              &multi_settings);
+-            w.show();
++            // JS8 Direct: start minimized so the chat app stays in front
++            if (qEnvironmentVariableIsSet("JS8_START_MINIMIZED"))
++                w.showMinimized();
++            else
++                w.show();
+             result = a.exec();
+         } while (!result && !multi_settings.exit());
+ 
