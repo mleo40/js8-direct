@@ -33,6 +33,9 @@ known stations. No random contacts.
 ## Screens
 
 - Main: two columns (groups and contacts, thread). Contact details slide out.
+  Quick buttons (SNR?, STATUS?, HEARING?, QSL?, 73) in contact and group
+  chats. For 10 minutes after a group query, replies go to that group's
+  thread, from members who aren't contacts too.
 - Map: US map with your grid square and your contacts' squares, distance and
   bearing. Alaska and Hawaii insets. Non-US contacts not drawn.
 - Settings: heartbeat interval, reply mode, groups, API port.

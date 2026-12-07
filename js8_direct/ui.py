@@ -546,7 +546,6 @@ class Window(Adw.ApplicationWindow):
         self.conv_title.set_label(title)
         self.to_chip.set_label("To: %s" % name)
         self.entry.set_placeholder_text("Message %s" % name)
-        self.quick.set_visible(not is_group)
         self._clear(self.msg_list)
         for m in s.messages(name):
             out = m["direction"] == "out"

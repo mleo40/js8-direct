@@ -8,6 +8,7 @@ ACKS = {"ACK", "QSL", "RR", "SNR", "FB", "TU", "73", "HEARING", "STATUS"}
 QUICK_CMDS = {"SNR?", "STATUS?", "HEARING?", "QSL?", "GRID?", "INFO?", "AGN?", "73"}
 HB_CMDS = {"HEARTBEAT", "HB", "HEARTBEAT SNR", "CQ"}
 EOT = ("♢", "♦")
+GROUP_REPLY_WINDOW = 600  # seconds a group query collects replies
 
 
 def base_call(call):
@@ -57,6 +58,7 @@ class Engine:
         self.requests = collections.OrderedDict()     # call -> (text, utc, snr)
         self.ignored = set()
         self.pending = []                              # message ids queued
+        self.group_query = None                        # (group, cmd, time) of my last group query
 
     def _changed(self, what):
         self.listener(what)
@@ -109,6 +111,8 @@ class Engine:
             wire = "%s>%s" % (conv, text)
         self.send("TX.SEND_MESSAGE", wire)
         mid = self.store.add_message(conv, "out", self.mycall, text, status="queued")
+        if conv.startswith("@") and text in QUICK_CMDS and text != "73":
+            self.group_query = (conv, text, time.time())
         self.pending.append(mid)
         self.send("TX.GET_QUEUE_DEPTH")
         self._changed("conv:" + conv)
@@ -204,6 +208,16 @@ class Engine:
             ok = False
         self.send("STATION.AUTOREPLY_CONFIRM_RESPONSE", ok, CONFIRM_ID=p.get("CONFIRM_ID"))
 
+    def _group_reply(self, to_me, cmd, body, now):
+        """Group name if this is a reply to my recent group query, else None."""
+        if not to_me or not self.group_query:
+            return None
+        group, query, when = self.group_query
+        if now - when > GROUP_REPLY_WINDOW or group not in self.store.groups():
+            return None
+        word = (cmd.split(" ")[0] if cmd else body.split(" ")[0]).rstrip("?")
+        return group if word == query.rstrip("?") or word in ("ACK", "QSL", "RR") and query == "QSL?" else None
+
     def _directed(self, p):
         frm = base_call(p.get("FROM"))
         to = (p.get("TO") or "").upper()
@@ -222,9 +236,15 @@ class Engine:
             self._changed("monitor")
             return
         to_me = base_call(to) == base_call(self.mycall) and self.mycall
+        gq = self._group_reply(to_me, cmd, body, now)
         if to.startswith("@") and to in self.store.groups():
             self.store.add_message(to, "in", frm, body, snr=snr)
             self._changed("conv:" + to)
+        elif gq:
+            # answer to my group query (SNR?, STATUS?, ...): keep it in the group thread
+            self.store.mark_heard_by(gq, frm, now - GROUP_REPLY_WINDOW)
+            self.store.add_message(gq, "in", frm, body, snr=snr)
+            self._changed("conv:" + gq)
         elif to_me and self.store.contact(frm):
             if cmd.split(" ")[0] in ACKS or body.split(" ")[0] in ACKS:
                 self.store.mark_heard_by(frm, frm, now - 900)
