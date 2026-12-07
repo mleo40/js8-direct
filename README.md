@@ -5,9 +5,11 @@ A simple JS8 chat app for known contacts and groups. Built for EmComm Tools
 
 ## Install
 
-Copy the release file to the ETC machine, then:
+The install file is in [release/](release/) (about 63 MB, with its SHA-256).
+Copy it to the ETC machine, then:
 
 ```
+sha256sum -c js8-direct-0.1.0-amd64.tar.gz.sha256
 tar xzf js8-direct-0.1.0-amd64.tar.gz
 cd js8-direct-0.1.0-amd64
 sudo ./install.sh
