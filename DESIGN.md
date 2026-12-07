@@ -19,6 +19,11 @@ known stations. No random contacts.
   (`-r Direct`, API port 2443). ETC's JS8Call 2.2.0 stays as is.
 - JS8 Direct talks to it over the JSON TCP API.
 - et-radio owns the radio. JS8 Direct only reads band and frequency.
+- Messages to a contact are sent in one-hop relay form (`CALL>TEXT`). They are
+  checksummed and the recipient's JS8Call answers with an automatic ACK, which
+  shows as "Heard by". Plain directed text gets no ACK. Group messages get none.
+- Our JS8Call build carries one patch (`patches/`): its own auto-reply
+  confirmation popup appears only if no API client answers within 3 seconds.
 
 ## Screens
 

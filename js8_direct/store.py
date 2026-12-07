@@ -19,11 +19,12 @@ DEFAULTS = {"hb_interval": "30", "reply_mode": "contacts", "api_port": "2443"}
 
 
 class Store:
-    def __init__(self, path=None):
+    def __init__(self, path=None, profile=""):
         if path is None:
             base = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
-            os.makedirs(os.path.join(base, "js8-direct"), exist_ok=True)
-            path = os.path.join(base, "js8-direct", "js8-direct.db")
+            folder = os.path.join(base, "js8-direct" + ("-" + profile if profile else ""))
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, "js8-direct.db")
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
@@ -57,13 +58,15 @@ class Store:
             self.db.execute("DELETE FROM messages WHERE conv=?", (call,))
         self.db.commit()
 
-    def heard(self, call, snr=None, grid=None):
+    def heard(self, call, snr=None, grid=None, when=None):
         """Update last heard; returns True if anything changed."""
         c = self.contact(call)
         if not c:
             return False
-        self.db.execute("UPDATE contacts SET last_heard=?, snr=COALESCE(?,snr) WHERE call=?",
-                        (time.time(), snr, call))
+        if snr is not None and snr <= -60:
+            snr = None  # JS8Call's "no reading" placeholder (-64)
+        self.db.execute("UPDATE contacts SET last_heard=MAX(COALESCE(last_heard,0),?), "
+                        "snr=COALESCE(?,snr) WHERE call=?", (when or time.time(), snr, call))
         if grid and not c["grid_typed"]:
             old = c["grid"] or ""
             # keep the more precise grid unless the square changed
@@ -87,10 +90,10 @@ class Store:
         self.db.commit()
 
     # messages
-    def add_message(self, conv, direction, sender, text, snr=None, status=""):
+    def add_message(self, conv, direction, sender, text, snr=None, status="", utc=None):
         cur = self.db.execute(
             "INSERT INTO messages(conv,direction,sender,text,utc,snr,status) VALUES (?,?,?,?,?,?,?)",
-            (conv, direction, sender, text, time.time(), snr, status))
+            (conv, direction, sender, text, utc or time.time(), snr, status))
         self.db.commit()
         return cur.lastrowid
 

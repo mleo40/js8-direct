@@ -5,6 +5,7 @@ import time
 from . import grid as gridmod
 
 ACKS = {"ACK", "QSL", "RR", "SNR", "FB", "TU", "73", "HEARING", "STATUS"}
+QUICK_CMDS = {"SNR?", "STATUS?", "HEARING?", "QSL?", "GRID?", "INFO?", "AGN?", "73"}
 HB_CMDS = {"HEARTBEAT", "HB", "HEARTBEAT SNR", "CQ"}
 EOT = ("♢", "♦")
 
@@ -88,6 +89,9 @@ class Engine:
         if on:
             self.send("STATION.SET_JS8HB", True)
             self.send("STATION.SET_HB_TIMER", True)
+            if save:
+                # JS8Call's timer waits a full interval; send the first one now
+                self.send("STATION.SEND_HB")
         else:
             self.send("STATION.SET_HB_TIMER", False)
             self.send("STATION.SET_JS8HB", False)
@@ -97,7 +101,13 @@ class Engine:
         text = " ".join(text.upper().split())
         if not text:
             return None
-        self.send("TX.SEND_MESSAGE", "%s %s" % (conv, text))
+        if conv.startswith("@") or text in QUICK_CMDS:
+            wire = "%s %s" % (conv, text)
+        else:
+            # One-hop relay form: checksummed, and the recipient's JS8Call
+            # answers with an automatic ACK (plain directed text gets none).
+            wire = "%s>%s" % (conv, text)
+        self.send("TX.SEND_MESSAGE", wire)
         mid = self.store.add_message(conv, "out", self.mycall, text, status="queued")
         self.pending.append(mid)
         self.send("TX.GET_QUEUE_DEPTH")
@@ -115,9 +125,8 @@ class Engine:
 
     def accept_request(self, call, label=""):
         self.store.add_contact(call, label)
-        text = self.requests.pop(call, None)
-        if text:
-            self.store.add_message(call, "in", call, text[0], snr=text[2])
+        for text, utc, snr in self.requests.pop(call, []):
+            self.store.add_message(call, "in", call, text, snr=snr, utc=utc)
         self._changed("requests")
         self._changed("contacts")
 
@@ -166,15 +175,23 @@ class Engine:
                 if call.startswith("_") or not isinstance(d, dict):
                     continue
                 c = self.store.contact(base_call(call))
-                if c and not c["last_heard"]:
+                if c and (d.get("SNR") or 0) > -60:  # -64 = only heard via a relay
+                    when = (d.get("UTC") or 0) / 1000 or None
                     changed |= self.store.heard(c["call"], d.get("SNR"),
-                                                gridmod.normalize(d.get("GRID")))
+                                                gridmod.normalize(d.get("GRID")), when)
             if changed:
                 self._changed("contacts")
         elif t == "RX.DIRECTED":
             self._directed(p)
         elif t == "STATION.AUTOREPLY_CONFIRM_REQUEST":
             self._confirm(v, p)
+        elif t == "STATION.AUTOREPLY_CONFIRMED" and p.get("ACCEPTED"):
+            msg = p.get("MESSAGE") or ""
+            first, _, rest = msg.partition(" ")
+            conv = base_call(first.split(">")[0].rstrip(":"))
+            if rest and rest != "ACK" and self.store.contact(conv):
+                self.store.add_message(conv, "out", self.mycall, rest, status="auto")
+                self._changed("conv:" + conv)
 
     def _confirm(self, message, p):
         first = (message or "").split(" ", 1)[0].split(">", 1)[0].rstrip(":")
@@ -209,15 +226,15 @@ class Engine:
             self.store.add_message(to, "in", frm, body, snr=snr)
             self._changed("conv:" + to)
         elif to_me and self.store.contact(frm):
-            self.store.add_message(frm, "in", frm, body, snr=snr)
             if cmd.split(" ")[0] in ACKS or body.split(" ")[0] in ACKS:
                 self.store.mark_heard_by(frm, frm, now - 900)
-                for grp in self.store.groups():
-                    self.store.mark_heard_by(grp, frm, now - 900)
+            if cmd != "ACK":  # a bare ACK is shown as "Heard by", not a bubble
+                self.store.add_message(frm, "in", frm, body, snr=snr)
             self._changed("conv:" + frm)
         elif to_me:
             if frm not in self.ignored:
-                self.requests[frm] = (body, now, snr)
+                self.requests.setdefault(frm, []).append((body, now, snr))
+                self.requests.move_to_end(frm)
                 self._changed("requests")
         else:
             self.monitor.append(line)

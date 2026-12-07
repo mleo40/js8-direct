@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build JS8Call 3.0.3 on Debian 12 (bookworm) so it runs with glibc 2.36.
 # Runs inside a debian:12 container with /build mounted:
-#   mkdir -p ~/.cache/js8-build && cp tools/build-js8call-deb12.sh ~/.cache/js8-build/
+#   mkdir -p ~/.cache/js8-build && cp -r tools/build-js8call-deb12.sh patches ~/.cache/js8-build/
 #   cd ~/.cache/js8-build && podman run --rm -v $PWD:/build:Z docker.io/library/debian:12 \
 #     bash /build/build-js8call-deb12.sh
 #   tar czf js8call-3.0.3-deb12.tar.gz -C AppDir .
@@ -45,15 +45,20 @@ fi
 # 3. JS8Call 3.0.3
 cd $B
 [ -d JS8Call-improved ] || git clone -q https://github.com/JS8Call-improved/JS8Call-improved.git
-cd JS8Call-improved && git checkout -q v3.0.3
-if [ ! -x build/JS8Call ]; then
-  rm -rf build && mkdir build && cd build
+cd JS8Call-improved && git checkout -q -f v3.0.3
+# JS8 Direct patches (copy the repo's patches/ folder next to this script)
+for p in $B/patches/*.patch; do
+  [ -e "$p" ] && git apply "$p" && echo "applied $(basename "$p")"
+done
+if [ ! -d build ]; then
+  mkdir build && cd build
   cmake -G Ninja \
     -DCMAKE_PREFIX_PATH="$QTDIR;$B/hamlib" \
     -DHAMLIB_ROOT="$B/hamlib" \
     -DCMAKE_BUILD_TYPE=Release ..
-  ninja -j$JOBS
+  cd ..
 fi
+ninja -C build -j$JOBS
 
 # 4. Bundle into an AppDir (usable as /opt/js8call-3.0.3) and an AppImage
 cd $B

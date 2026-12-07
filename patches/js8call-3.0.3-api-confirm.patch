@@ -1,0 +1,30 @@
+diff --git a/JS8_Mainwindow/confirmThenEnqueueMessage.cpp b/JS8_Mainwindow/confirmThenEnqueueMessage.cpp
+index c0eb605e..265e5e05 100644
+--- a/JS8_Mainwindow/confirmThenEnqueueMessage.cpp
++++ b/JS8_Mainwindow/confirmThenEnqueueMessage.cpp
+@@ -102,7 +102,12 @@ void UI_Constructor::confirmThenEnqueueMessage(int timeout, int priority,
+             });
+ 
+         // Both show() and the network message go out after the map is populated
+-        m->show();
++        // JS8 Direct: show the local popup only if no API client answers first
++        QTimer::singleShot(3000, this, [this, id]() {
++            if (m_pendingConfirmations.contains(id)) {
++                m_pendingConfirmations[id].box->show();
++            }
++        });
+         timer->start(timeout * 1000);
+ 
+         sendNetworkMessage("STATION.AUTOREPLY_CONFIRM_REQUEST", message,
+diff --git a/JS8_Mainwindow/networkMessage.cpp b/JS8_Mainwindow/networkMessage.cpp
+index 31e617fa..01e2d9be 100644
+--- a/JS8_Mainwindow/networkMessage.cpp
++++ b/JS8_Mainwindow/networkMessage.cpp
+@@ -442,6 +442,7 @@ if(type == "STATION.SET_SPOT") {
+                 auto pc = m_pendingConfirmations.take(confirmId);
+                 pc.timer->stop();
+                 delete pc.timer;
++                pc.box->close(); // JS8 Direct: answered over the API
+                 if (accepted) {
+                     enqueueMessage(pc.priority, pc.message, pc.offset, pc.callback);
+                 }

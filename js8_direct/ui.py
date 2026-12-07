@@ -491,7 +491,8 @@ class Window(Adw.ApplicationWindow):
 
         if e.requests:
             section("Calling you")
-            for call, (text, utc, snr) in list(e.requests.items()):
+            for call, items in reversed(list(e.requests.items())):
+                text = items[-1][0]
                 r = Gtk.ListBoxRow(activatable=False, selectable=False)
                 r.add_css_class("request")
                 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=4, margin_bottom=4)
@@ -572,6 +573,8 @@ class Window(Adw.ApplicationWindow):
                     st = "Heard by " + ", ".join(heard)
                 elif st == "queued":
                     st = "Queued"
+                elif st == "auto":
+                    st = "Automatic reply"
                 elif st == "sent":
                     st = "Sent"
                 ml.set_label(_fmt_time(m["utc"]) + (" · " + st if st else ""))
@@ -638,10 +641,13 @@ class Window(Adw.ApplicationWindow):
 
 
 class App(Adw.Application):
-    def __init__(self, host, port):
-        super().__init__(application_id="io.github.js8direct.JS8Direct")
+    def __init__(self, host, port, profile="", log=""):
+        app_id = "io.github.js8direct.JS8Direct" + ("." + profile if profile else "")
+        super().__init__(application_id=app_id)
         self.host, self.port = host, port
-        self.store = Store()
+        self.profile = profile
+        self.log = open(log, "a", buffering=1) if log else None
+        self.store = Store(profile=profile)
         self.window = None
         self.client = None
         self.engine = None
@@ -658,12 +664,25 @@ class App(Adw.Application):
         port = self.port or int(self.store.get("api_port"))
         self.engine = Engine(self.store, self._send, self._changed)
         self.window = Window(self)
-        self.client = JS8Client(self.host, port, self.engine.handle, self._connection)
+        if self.profile:
+            self.window.set_title("JS8 Direct (%s)" % self.profile)
+        self.client = JS8Client(self.host, port, self._incoming, self._connection)
         GLib.timeout_add_seconds(3, self.engine.poll)
         GLib.timeout_add_seconds(60, self._tick)
         self.window.present()
 
+    def _incoming(self, msg):
+        if self.log:
+            import json
+            self.log.write("%.3f IN  %s\n" % (time.time(), json.dumps(msg)))
+        self.engine.handle(msg)
+        return False
+
     def _send(self, mtype, value="", **params):
+        if self.log:
+            import json
+            self.log.write("%.3f OUT %s\n" % (time.time(), json.dumps(
+                {"type": mtype, "value": value, "params": params})))
         if self.client:
             self.client.send(mtype, value, **params)
 

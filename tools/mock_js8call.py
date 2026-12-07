@@ -43,8 +43,7 @@ def transmit(text):
     emit("RIG.PTT", "on", PTT=True)
     time.sleep(2)
     emit("RIG.PTT", "off", PTT=False)
-    parts = text.split(" ", 1)
-    to = parts[0]
+    to = text.replace(">", " ").split(" ", 1)[0]
     if to == "W1ABC":
         time.sleep(3)
         directed("W1ABC", MYCALL, " ACK", "", -11)
