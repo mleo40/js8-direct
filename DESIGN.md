@@ -36,6 +36,24 @@ known stations. No random contacts.
   launcher finds the nodes of the ET_AUDIO card (`pw-dump`) and saves them as
   JS8Call's input and output.
 
+## Relays and mail
+
+- Who hears whom is learned from overheard traffic, nothing is sent for it:
+  stations I decode, and replies that prove a station heard another (ACK, SNR
+  reports, HEARING lists, QUERY CALL answers, relays passing messages on).
+  Latest report per pair and direction only. Pairs of contacts (or me) are
+  saved; the rest are kept while the app runs. Reports older than 2 hours
+  aren't used.
+- When a contact hasn't been heard for 30 minutes, the chat suggests the
+  contact who best links us (weaker of the two legs, fresher first, one-way
+  reports count less). "Send via" sends `RELAY>CALL>TEXT`; the recipient's
+  ACK comes back through the relay. "Ask first" sends `QUERY CALL`, which the
+  relay answers with SNR and age. Only contacts are suggested as relays.
+- Mail: a station holding mail for me says so in a heartbeat answer or to
+  `QUERY MSGS` (MAIL? button). "Pick up" sends `QUERY MSG <id>` and keeps
+  collecting while the mailbox says more is waiting. Mail from a contact goes
+  to their chat; from anyone else, to "Calling you".
+
 ## Screens
 
 - Main: two columns (groups and contacts, thread). Contact details slide out.
@@ -60,6 +78,8 @@ known stations. No random contacts.
 | Heartbeat button | `STATION.SET_JS8HB`, `STATION.SET_HB_TIMER`, `STATION.SET_HB_INTERVAL` |
 | Contacts-only replies | `STATION.SET_AUTOREPLY_CONFIRMATION`, `STATION.AUTOREPLY_CONFIRM_REQUEST` / `RESPONSE` |
 | Groups | `STATION.SET_GROUPS` |
+| Relays | `RELAY>CALL>TEXT`, `QUERY CALL CALL?` (in `TX.SEND_MESSAGE`) |
+| Mail | `QUERY MSGS`, `QUERY MSG <id>` (in `TX.SEND_MESSAGE`) |
 | Startup state | `STATION.GET_CONFIG`, `RX.GET_CALL_ACTIVITY` |
 | JS8Call needs attention | `WINDOW.GET_DIALOGS` (our patch), `WINDOW.RAISE` |
 
@@ -67,5 +87,5 @@ On/off values are sent as the strings `"true"` / `"false"`.
 
 ## Later
 
-Relay routing, mail pickup, templates, alerts, signal history, contact
+Leaving mail at a relay (`MSG TO:`), templates, alerts, signal history, contact
 sharing, export, LAN web view.

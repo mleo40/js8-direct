@@ -39,12 +39,38 @@ def directed(frm, to, cmd, text, snr, grid=""):
          TDRIFT=0.1, UTC=int(time.time() * 1000))
 
 
+MAIL = {7: ("ROAD CLOSED AT BRIDGE", "N3DEF", 8), 8: ("SHELTER NEEDS 20 COTS", "K7NEW", None)}
+
+
 def transmit(text):
     emit("RIG.PTT", "on", PTT=True)
     time.sleep(2)
     emit("RIG.PTT", "off", PTT=False)
     to = text.replace(">", " ").split(" ", 1)[0]
-    if to == "W1ABC":
+    words = text.split(" ")
+    if len(words) >= 3 and words[1:3] == ["QUERY", "CALL"]:
+        if to == "W1ABC":  # W1ABC heard KB2XYZ 10 minutes ago
+            time.sleep(3)
+            directed("W1ABC", MYCALL, " YES", "-14 (10m)", -12)
+    elif words[1:3] == ["QUERY", "MSGS"]:
+        time.sleep(3)
+        if to == "W1ABC":
+            directed("W1ABC", MYCALL, " YES", "MSG ID 7 +1)", -12)
+        else:
+            directed(to, MYCALL, " NO", "", -15)
+    elif words[1:3] == ["QUERY", "MSG"] and to == "W1ABC":
+        body, frm, nxt = MAIL.get(int(words[3]), ("", "", None))
+        if body:
+            time.sleep(3)
+            directed("W1ABC", MYCALL, " MSG", "%s FROM %s%s" % (
+                body, frm, " NEXT MSG ID %d" % nxt if nxt else ""), -12)
+    elif text.count(">") == 2:  # RELAY>TO>TEXT: relay passes it on, the ACK comes back
+        relay, dest, body = text.split(">", 2)
+        time.sleep(3)
+        directed(relay, dest, ">", "%s *DE* %s" % (body, MYCALL), -12)
+        time.sleep(3)
+        directed(relay, MYCALL, ">", "ACK *DE* %s" % dest, -12)
+    elif to == "W1ABC":
         time.sleep(3)
         directed("W1ABC", MYCALL, " ACK", "", -11)
     elif to.startswith("@"):
@@ -115,8 +141,12 @@ SCRIPT = [
                       CONFIRM_ID=1, PRIORITY=1, OFFSET=1500, TIMEOUT=90)),
     (18, lambda: emit("STATION.AUTOREPLY_CONFIRM_REQUEST", "K9QRS SNR -20",
                       CONFIRM_ID=2, PRIORITY=1, OFFSET=1500, TIMEOUT=90)),
-    (20, lambda: directed("KB2XYZ", "@HB", " HEARTBEAT", "EN52", -21, "EN52")),
+    (20, lambda: directed("KC1AAA", "@HB", " HEARTBEAT", "EN52", -21, "EN52")),
     (22, lambda: directed("N3DEF", MYCALL, "", "WATER COUNT IS 40 CASES", -17)),
+    # W1ABC hears KB2XYZ (we don't): a relay path
+    (24, lambda: directed("W1ABC", "KB2XYZ", " SNR", "-14", -12)),
+    # W1ABC answers our heartbeat and says it holds mail for us
+    (26, lambda: directed("W1ABC", MYCALL, " HEARTBEAT SNR", "-12 MSG ID 7 +1)", -12)),
 ]
 
 

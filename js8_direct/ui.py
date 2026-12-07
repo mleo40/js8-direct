@@ -26,6 +26,7 @@ CSS = b"""
 .tx-on { color: @error_color; font-weight: bold; }
 .request { background: alpha(@warning_bg_color, 0.25); }
 .chip { border: 1px solid alpha(@window_fg_color, 0.2); border-radius: 6px; padding: 2px 8px; }
+.relay { background: alpha(@accent_bg_color, 0.12); border-radius: 6px; }
 .attention { background: alpha(@warning_bg_color, 0.35); border-radius: 6px; }
 """
 
@@ -44,7 +45,9 @@ class Window(Adw.ApplicationWindow):
         self._refresh_scheduled = False
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.set_content(root)
+        self.toasts = Adw.ToastOverlay()
+        self.toasts.set_child(root)
+        self.set_content(self.toasts)
         root.append(self._header())
 
         self.offline = Gtk.Revealer()
@@ -179,12 +182,28 @@ class Window(Adw.ApplicationWindow):
         self.msg_scroll.set_child(self.msg_list)
         box.append(self.msg_scroll)
 
+        # relay suggestion: shown when a contact hasn't been heard lately
+        self.relay = Gtk.Revealer()
+        rb = Gtk.Box(spacing=6, margin_start=8, margin_end=8, margin_top=4)
+        rb.add_css_class("relay")
+        self.relay_lbl = Gtk.Label(xalign=0, hexpand=True, wrap=True, margin_start=8,
+                                   margin_top=4, margin_bottom=4)
+        rb.append(self.relay_lbl)
+        self.relay_btns = Gtk.Box(spacing=6, valign=Gtk.Align.CENTER, margin_end=4)
+        rb.append(self.relay_btns)
+        self.relay.set_child(rb)
+        box.append(self.relay)
+
         self.quick = Gtk.Box(spacing=6, margin_start=8, margin_end=8, margin_top=4)
         for q in QUICK:
             b = Gtk.Button(label=q)
             b.add_css_class("flat")
             b.connect("clicked", lambda _b, q=q: self._send(q))
             self.quick.append(b)
+        self.mail_btn = Gtk.Button(label="MAIL?", tooltip_text="Ask this station if it holds mail for you")
+        self.mail_btn.add_css_class("flat")
+        self.mail_btn.connect("clicked", lambda _b: self.app.engine.check_mail(self.current))
+        self.quick.append(self.mail_btn)
         box.append(self.quick)
 
         row = Gtk.Box(spacing=6, margin_start=8, margin_end=8, margin_top=6, margin_bottom=8)
@@ -311,6 +330,7 @@ class Window(Adw.ApplicationWindow):
                         self.app.store.db.commit()
                 else:
                     self.app.store.add_contact(c, e_label.get_text().strip(), g)
+                    self.app.engine.contact_added(c)
                 self.app.engine.apply_settings()
                 self.refresh_all()
                 self.open_conversation(c)
@@ -415,6 +435,9 @@ class Window(Adw.ApplicationWindow):
 
     # refresh -----------------------------------------------------------------
     def changed(self, what):
+        if what.startswith("notice:"):
+            self.toasts.add_toast(Adw.Toast(title=what[len("notice:"):], timeout=4))
+            return
         self._refresh_pending.add(what)
         if not self._refresh_scheduled:
             self._refresh_scheduled = True
@@ -425,12 +448,14 @@ class Window(Adw.ApplicationWindow):
         self._refresh_scheduled = False
         if pending & {"station", "tx", "connection"}:
             self.refresh_header()
-        if any(p.startswith("conv:") for p in pending) or pending & {"contacts", "requests"}:
+        if any(p.startswith("conv:") for p in pending) or pending & {"contacts", "requests", "mail"}:
             self.refresh_sidebar()
+        if self.current and pending & {"links", "contacts"}:
+            self.refresh_relay()
         if self.current and ("conv:" + self.current in pending or "conv:*" in pending):
             self.app.store.mark_read(self.current)
             self.refresh_conversation()
-        if "contacts" in pending and self.details.get_reveal_child():
+        if pending & {"contacts", "links"} and self.details.get_reveal_child():
             self.refresh_details()
         if "monitor" in pending:
             self.refresh_monitor()
@@ -525,10 +550,17 @@ class Window(Adw.ApplicationWindow):
             section("Calling you")
             for call, items in reversed(list(e.requests.items())):
                 text = items[-1][0]
+                via = items[-1][3] if len(items[-1]) > 3 else ""
+                if via.startswith("mail:"):
+                    head = "%s left mail at %s" % (call, via[5:])
+                elif via:
+                    head = "%s is calling via %s" % (call, via)
+                else:
+                    head = "%s is calling" % call
                 r = Gtk.ListBoxRow(activatable=False, selectable=False)
                 r.add_css_class("request")
                 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=4, margin_bottom=4)
-                box.append(Gtk.Label(label="%s is calling" % call, xalign=0))
+                box.append(Gtk.Label(label=head, xalign=0))
                 if text:
                     q = Gtk.Label(label=text, xalign=0, wrap=True)
                     q.add_css_class("meta")
@@ -541,6 +573,23 @@ class Window(Adw.ApplicationWindow):
                 i.connect("clicked", lambda _b, c=call: e.ignore_request(c))
                 bb.append(a)
                 bb.append(i)
+                box.append(bb)
+                r.set_child(box)
+                self.sidebar.append(r)
+
+        if e.mail:
+            section("Mail waiting")
+            for box_call, m in reversed(list(e.mail.items())):
+                r = Gtk.ListBoxRow(activatable=False, selectable=False)
+                r.add_css_class("request")
+                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=4, margin_bottom=4)
+                n = 1 + (m["more"] or 0)
+                box.append(Gtk.Label(label="%s has %s for you" % (
+                    box_call, "mail" if n == 1 else "%d messages" % n), xalign=0))
+                bb = Gtk.Box(spacing=6)
+                pu = Gtk.Button(label="Pick up")
+                pu.connect("clicked", lambda _b, c=box_call: e.pickup(c))
+                bb.append(pu)
                 box.append(bb)
                 r.set_child(box)
                 self.sidebar.append(r)
@@ -576,8 +625,11 @@ class Window(Adw.ApplicationWindow):
         c = None if is_group else s.contact(name)
         title = name + (" · " + c["label"] if c and c["label"] else "")
         self.conv_title.set_label(title)
-        self.to_chip.set_label("To: %s" % name)
+        route = None if is_group else self.app.engine.route.get(name)
+        self.to_chip.set_label("To: %s" % name + (" via %s" % route if route else ""))
         self.entry.set_placeholder_text("Message %s" % name)
+        self.mail_btn.set_visible(not is_group)
+        self.refresh_relay()
         self._clear(self.msg_list)
         for m in s.messages(name):
             out = m["direction"] == "out"
@@ -591,6 +643,9 @@ class Window(Adw.ApplicationWindow):
             meta.append(_fmt_time(m["utc"]))
             if not out and m["snr"] is not None:
                 meta.append("%+d dB" % m["snr"])
+            via = m["via"] or ""
+            if not out and via:
+                meta.append("mail held by " + via[5:] if via.startswith("mail:") else "via " + via)
             ml = Gtk.Label(label=" · ".join(meta), xalign=0)
             ml.add_css_class("meta")
             if not out:
@@ -608,10 +663,59 @@ class Window(Adw.ApplicationWindow):
                     st = "Automatic reply"
                 elif st == "sent":
                     st = "Sent"
-                ml.set_label(_fmt_time(m["utc"]) + (" · " + st if st else ""))
+                if via:
+                    st = ("via %s · " % via) + (st or "")
+                ml.set_label(_fmt_time(m["utc"]) + (" · " + st.rstrip(" ·") if st else ""))
                 b.append(ml)
             self.msg_list.append(b)
         GLib.idle_add(self._scroll_bottom)
+
+    def refresh_relay(self):
+        """Relay suggestion line for the open contact."""
+        e = self.app.engine
+        name = self.current
+        info = e.relay_info(name) if name and not name.startswith("@") else None
+        self._clear(self.relay_btns)
+        if not info or not (info["stale"] or info["route"]):
+            self.relay.set_reveal_child(False)
+            return
+
+        def btn(label, cb, suggested=False):
+            b = Gtk.Button(label=label)
+            if suggested:
+                b.add_css_class("suggested-action")
+            b.connect("clicked", lambda _b: cb())
+            self.relay_btns.append(b)
+
+        def sig(leg):
+            parts = []
+            if leg["snr"] is not None:
+                parts.append("%+d" % leg["snr"])
+            parts.append(_ago(time.time() - leg["utc"]) + " ago")
+            return ", ".join(parts)
+
+        heard = ("Not heard for %s." % _ago(info["ago"])) if info["ago"] is not None else "Not heard yet."
+        if info["route"]:
+            text = "Sending via %s." % info["route"]
+            btn("Send direct", lambda: e.set_route(name, None))
+        elif info["options"]:
+            o = info["options"][0]
+            r = o["call"]
+            t = o["to_target"]
+            a = o["to_relay"]
+            # reverse: only heard the other way round (HF paths can be one way)
+            to_t = ("%s hears them" if t["reverse"] else "They hear %s") % r
+            to_r = ("You hear %s" if a["reverse"] else "%s hears you") % r
+            text = "%s %s (%s). %s (%s)." % (heard, to_t, sig(t), to_r, sig(a))
+            if len(info["options"]) > 1:
+                text += " Also: " + ", ".join(x["call"] for x in info["options"][1:]) + "."
+            btn("Send via %s" % r, lambda: e.set_route(name, r), suggested=True)
+            btn("Ask %s first" % r, lambda: e.ask_relay(r, name))
+        else:
+            text = "%s No known relay yet." % heard
+            btn("Ask contacts", lambda: e.ask_around(name))
+        self.relay_lbl.set_label(text)
+        self.relay.set_reveal_child(True)
 
     def _scroll_bottom(self):
         adj = self.msg_scroll.get_vadjustment()
@@ -647,6 +751,22 @@ class Window(Adw.ApplicationWindow):
             if c["snr"] is not None:
                 v += " · %+d dB" % c["snr"]
             row("Last heard", v)
+        def link_list(items):
+            out = []
+            for call, v in items[:6]:
+                bits = [call]
+                if v["snr"] is not None:
+                    bits.append("%+d" % v["snr"])
+                bits.append(_ago(time.time() - v["utc"]))
+                out.append(" ".join(bits))
+            return "\n".join(out)
+        me = base_call(e.mycall)
+        hears = [(b, v) for b, v in e.links.hears(name) if b != me]
+        heard_by = [(a, v) for a, v in e.links.heard_by(name) if a != me]
+        if hears:
+            row("Hears", link_list(hears))
+        if heard_by:
+            row("Heard by", link_list(heard_by))
         rm = Gtk.Button(label="Remove contact", margin_top=16)
         rm.add_css_class("flat")
         rm.connect("clicked", lambda *_: self.remove_dialog(name))

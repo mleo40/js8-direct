@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS messages_conv ON messages(conv, utc);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS reads (conv TEXT PRIMARY KEY, utc REAL);
+CREATE TABLE IF NOT EXISTS links (
+  hearer TEXT, heard TEXT, snr INTEGER, utc REAL, how TEXT,
+  PRIMARY KEY (hearer, heard));
 """
 
 DEFAULTS = {"hb_interval": "30", "reply_mode": "contacts", "api_port": "2443"}
@@ -29,6 +32,9 @@ class Store:
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        cols = [r[1] for r in self.db.execute("PRAGMA table_info(messages)")]
+        if "via" not in cols:
+            self.db.execute("ALTER TABLE messages ADD COLUMN via TEXT DEFAULT ''")
         if self.get("reads_init") is None:
             # first run with saved read times: count older messages as read
             self.db.execute("INSERT OR IGNORE INTO reads SELECT DISTINCT conv, ? FROM messages",
@@ -60,6 +66,7 @@ class Store:
 
     def remove_contact(self, call, delete_history):
         self.db.execute("DELETE FROM contacts WHERE call=?", (call,))
+        self.db.execute("DELETE FROM links WHERE hearer=? OR heard=?", (call, call))
         if delete_history:
             self.db.execute("DELETE FROM messages WHERE conv=?", (call,))
         self.db.commit()
@@ -81,6 +88,15 @@ class Store:
         self.db.commit()
         return True
 
+    # who hears whom (latest report per pair and direction)
+    def links(self):
+        return self.db.execute("SELECT * FROM links").fetchall()
+
+    def put_link(self, hearer, heard, snr, utc, how):
+        self.db.execute("INSERT OR REPLACE INTO links VALUES (?,?,?,?,?)",
+                        (hearer, heard, snr, utc, how))
+        self.db.commit()
+
     # groups
     def groups(self):
         return [r["name"] for r in self.db.execute("SELECT name FROM groups ORDER BY name")]
@@ -96,10 +112,10 @@ class Store:
         self.db.commit()
 
     # messages
-    def add_message(self, conv, direction, sender, text, snr=None, status="", utc=None):
+    def add_message(self, conv, direction, sender, text, snr=None, status="", utc=None, via=""):
         cur = self.db.execute(
-            "INSERT INTO messages(conv,direction,sender,text,utc,snr,status) VALUES (?,?,?,?,?,?,?)",
-            (conv, direction, sender, text, utc or time.time(), snr, status))
+            "INSERT INTO messages(conv,direction,sender,text,utc,snr,status,via) VALUES (?,?,?,?,?,?,?,?)",
+            (conv, direction, sender, text, utc or time.time(), snr, status, via))
         self.db.commit()
         return cur.lastrowid
 
