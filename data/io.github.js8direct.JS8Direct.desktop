@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=JS8 Direct
+Comment=JS8 chat with your contacts and groups
+Exec=js8-direct
+Icon=io.github.js8direct.JS8Direct
+Terminal=false
+Categories=HamRadio;Network;
+Keywords=JS8;JS8Call;chat;ham;radio;emcomm;
+StartupNotify=true

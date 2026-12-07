@@ -3,19 +3,41 @@
 A simple JS8 chat app for known contacts and groups. Built for EmComm Tools
 (Debian 12, GNOME). See [DESIGN.md](DESIGN.md).
 
-## Needs
+## Install
 
-- JS8Call 3.0.3 built for Debian 12 in `/opt/js8call-3.0.3`
-- GTK 4 and libadwaita Python bindings (already on ETC)
+Copy the release file to the ETC machine, then:
+
+```
+tar xzf js8-direct-0.1.0-amd64.tar.gz
+cd js8-direct-0.1.0-amd64
+sudo ./install.sh
+```
+
+This installs JS8Call 3.0.3 (Debian 12 build) to `/opt/js8call-3.0.3`,
+JS8 Direct to `/opt/js8-direct`, the `js8-direct` command and an app grid
+entry. Nothing is downloaded. ETC's JS8Call 2.2.0 is not touched.
+
+On a live session the install is gone after shutdown, like any live change.
+
+Remove with `sudo ./install.sh --uninstall`. Contacts and chats in
+`~/.local/share/js8-direct` are kept.
 
 ## Run
 
+Start JS8 Direct from the app grid, or:
+
 ```
-bin/js8-direct          # starts JS8Call 3.0.3 ("Direct" instance, port 2443), then the app
-bin/js8-direct --mock   # no radio: a pretend JS8Call plays sample traffic
+js8-direct          # starts JS8Call 3.0.3 ("Direct" instance, port 2443), then the app
+js8-direct --mock   # no radio: a pretend JS8Call plays sample traffic
 ```
 
-`tools/seed_demo.py` adds demo contacts and a group for trying `--mock`.
+A callsign must be set first (`et-user`). `tools/seed_demo.py` adds demo
+contacts and a group for trying `--mock`.
+
+## Build
+
+- `tools/make-release.sh [js8call-3.0.3-deb12.tar.gz]` makes the release file in `dist/`.
+- `tools/build-js8call-deb12.sh` builds the JS8Call 3.0.3 bundle in a Debian 12 container.
 
 ## Files
 
