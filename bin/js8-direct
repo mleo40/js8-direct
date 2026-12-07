@@ -1,0 +1,97 @@
+#!/bin/bash
+# Start JS8Call 3.0.3 as its own instance ("Direct") and then JS8 Direct.
+# ETC's JS8Call 2.2.0 and its settings are not touched.
+#
+# Usage: js8-direct          normal start
+#        js8-direct --mock   no radio: pretend JS8Call for trying the app
+set -u
+
+APP_DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+JS8CALL="${JS8_DIRECT_JS8CALL:-/opt/js8call-3.0.3/AppRun}"
+INSTANCE="Direct"
+CONF="${HOME}/.config/JS8Call - ${INSTANCE}.ini"
+ETC_CONF="${HOME}/.config/JS8Call.ini"
+PORT=2443
+
+notify() {
+  command -v notify-send >/dev/null && notify-send -t 5000 --app-name="JS8 Direct" "$1"
+  echo "$1" >&2
+}
+
+set_key() {  # set_key KEY VALUE (in the [Configuration] section)
+  if grep -q "^$1=" "$CONF"; then
+    sed -i "s|^$1=.*|$1=$2|" "$CONF"
+  else
+    sed -i "/^\[Configuration\]/a $1=$2" "$CONF"
+  fi
+}
+
+prepare_config() {
+  if [ ! -e "$CONF" ]; then
+    if [ -e "$ETC_CONF" ]; then
+      cp "$ETC_CONF" "$CONF"   # start from ETC's radio, audio and rig settings
+    else
+      printf '[Configuration]\n' > "$CONF"
+    fi
+    set_key MyGroups ""        # JS8 Direct sets groups itself
+  fi
+  set_key TCPEnabled true
+  set_key AcceptTCPRequests true
+  set_key TCPServer 127.0.0.1
+  set_key TCPServerPort "$PORT"
+
+  # Callsign and grid the same way et-js8call does
+  local user_conf="${ET_USER_CONFIG:-${HOME}/.config/emcomm-tools/user.json}"
+  if [ -e "$user_conf" ] && command -v jq >/dev/null; then
+    local call
+    call=$(jq -r .callsign "$user_conf")
+    if [ -z "$call" ] || [ "$call" = "N0CALL" ]; then
+      notify "Can't start JS8 Direct. No callsign set. Run: et-user."
+      exit 1
+    fi
+    set_key MyCall "$call"
+  fi
+  if command -v et-system-info >/dev/null; then
+    local grid
+    grid=$(et-system-info grid 2>/dev/null)
+    [ -n "$grid" ] && set_key MyGrid "$grid"
+  fi
+  if [ -e /dev/et-audio ]; then
+    set_key SoundInName '"sysdefault:CARD=ET_AUDIO"'
+    set_key SoundOutName '"sysdefault:CARD=ET_AUDIO"'
+  fi
+}
+
+start_js8call() {
+  if pgrep -f "^${JS8CALL} -r ${INSTANCE}" >/dev/null; then
+    return
+  fi
+  if [ ! -x "$JS8CALL" ]; then
+    notify "JS8Call 3.0.3 is not installed at ${JS8CALL}."
+    exit 1
+  fi
+  if pgrep -x js8call >/dev/null; then
+    notify "Stopping ETC's JS8Call so JS8 Direct can use the radio."
+    pkill -x js8call
+    sleep 2
+  fi
+  if [ -e /opt/emcomm-tools/bin/et-common ]; then
+    # shellcheck disable=SC1091
+    . /opt/emcomm-tools/bin/et-common
+    prime_rigctld_conn 2>/dev/null || true
+  fi
+  prepare_config
+  nohup "$JS8CALL" -r "$INSTANCE" >/dev/null 2>&1 &
+}
+
+cd "$APP_DIR" || exit 1
+if [ "${1:-}" = "--mock" ]; then
+  python3 "$APP_DIR/tools/mock_js8call.py" 2443 >/dev/null 2>&1 &
+  MOCK=$!
+  trap 'kill $MOCK 2>/dev/null' EXIT
+  sleep 1
+  python3 -m js8_direct --port 2443
+else
+  start_js8call
+  exec python3 -m js8_direct --port "$PORT"
+fi

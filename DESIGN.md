@@ -1,0 +1,51 @@
+# JS8 Direct: design
+
+A simple chat app for JS8, for off-grid and EmComm Tools users who talk to
+known stations. No random contacts.
+
+## Rules
+
+- Directed contacts only. You message contacts and groups you added. Strangers
+  who call you show up as a request to add or ignore.
+- Only saved contacts get automatic replies (SNR?, STATUS?, HEARING?, ...).
+- Works fully offline. Nothing comes from the internet.
+- Missing data is hidden, never shown as "unknown".
+- Chats with contacts and groups are saved. Background traffic is kept only
+  while the app runs.
+
+## How it works
+
+- JS8Call 3.0.3 does the radio work, started as its own instance
+  (`-r Direct`, API port 2443). ETC's JS8Call 2.2.0 stays as is.
+- JS8 Direct talks to it over the JSON TCP API.
+- et-radio owns the radio. JS8 Direct only reads band and frequency.
+
+## Screens
+
+- Main: two columns (groups and contacts, thread). Contact details slide out.
+- Map: US map with your grid square and your contacts' squares, distance and
+  bearing. Alaska and Hawaii insets. Non-US contacts not drawn.
+- Settings: heartbeat interval, reply mode, groups, API port.
+
+## API used
+
+| Feature | API |
+|---|---|
+| Messages, ACKs, calling requests, monitor | `RX.DIRECTED` |
+| Last heard, grid | `RX.SPOT`, `RX.DIRECTED` (GRID) |
+| Send | `TX.SEND_MESSAGE` |
+| Queued | `TX.GET_QUEUE_DEPTH` |
+| Stop | `RIG.TX_HALT` |
+| TX light | `RIG.PTT`, `TX.FRAME` |
+| Band | `RIG.FREQ`, `RIG.GET_FREQ` |
+| Heartbeat button | `STATION.SET_JS8HB`, `STATION.SET_HB_TIMER`, `STATION.SET_HB_INTERVAL` |
+| Contacts-only replies | `STATION.SET_AUTOREPLY_CONFIRMATION`, `STATION.AUTOREPLY_CONFIRM_REQUEST` / `RESPONSE` |
+| Groups | `STATION.SET_GROUPS` |
+| Startup state | `STATION.GET_CONFIG`, `RX.GET_CALL_ACTIVITY` |
+
+On/off values are sent as the strings `"true"` / `"false"`.
+
+## Later
+
+Relay routing, mail pickup, templates, alerts, signal history, contact
+sharing, export, LAN web view.

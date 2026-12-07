@@ -1,0 +1,128 @@
+"""Saved state: contacts, groups, messages and settings (SQLite)."""
+import os
+import sqlite3
+import time
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS contacts (
+  call TEXT PRIMARY KEY, label TEXT DEFAULT '', grid TEXT,
+  grid_typed INTEGER DEFAULT 0, last_heard REAL, snr INTEGER);
+CREATE TABLE IF NOT EXISTS groups (name TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY, conv TEXT, direction TEXT, sender TEXT,
+  text TEXT, utc REAL, snr INTEGER, status TEXT DEFAULT '', heard_by TEXT DEFAULT '');
+CREATE INDEX IF NOT EXISTS messages_conv ON messages(conv, utc);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+"""
+
+DEFAULTS = {"hb_interval": "30", "reply_mode": "contacts", "api_port": "2443"}
+
+
+class Store:
+    def __init__(self, path=None):
+        if path is None:
+            base = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+            os.makedirs(os.path.join(base, "js8-direct"), exist_ok=True)
+            path = os.path.join(base, "js8-direct", "js8-direct.db")
+        self.db = sqlite3.connect(path)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+        self.db.commit()
+
+    # settings
+    def get(self, key):
+        row = self.db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else DEFAULTS.get(key)
+
+    def put(self, key, value):
+        self.db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (key, str(value)))
+        self.db.commit()
+
+    # contacts
+    def contacts(self):
+        return self.db.execute("SELECT * FROM contacts ORDER BY call").fetchall()
+
+    def contact(self, call):
+        return self.db.execute("SELECT * FROM contacts WHERE call=?", (call,)).fetchone()
+
+    def add_contact(self, call, label="", grid=None):
+        self.db.execute(
+            "INSERT OR IGNORE INTO contacts(call,label,grid,grid_typed) VALUES (?,?,?,?)",
+            (call, label, grid, 1 if grid else 0))
+        self.db.commit()
+
+    def remove_contact(self, call, delete_history):
+        self.db.execute("DELETE FROM contacts WHERE call=?", (call,))
+        if delete_history:
+            self.db.execute("DELETE FROM messages WHERE conv=?", (call,))
+        self.db.commit()
+
+    def heard(self, call, snr=None, grid=None):
+        """Update last heard; returns True if anything changed."""
+        c = self.contact(call)
+        if not c:
+            return False
+        self.db.execute("UPDATE contacts SET last_heard=?, snr=COALESCE(?,snr) WHERE call=?",
+                        (time.time(), snr, call))
+        if grid and not c["grid_typed"]:
+            old = c["grid"] or ""
+            # keep the more precise grid unless the square changed
+            if not old or len(grid) >= len(old) or not old.startswith(grid[:4]):
+                self.db.execute("UPDATE contacts SET grid=? WHERE call=?", (grid, call))
+        self.db.commit()
+        return True
+
+    # groups
+    def groups(self):
+        return [r["name"] for r in self.db.execute("SELECT name FROM groups ORDER BY name")]
+
+    def add_group(self, name):
+        self.db.execute("INSERT OR IGNORE INTO groups VALUES (?)", (name,))
+        self.db.commit()
+
+    def remove_group(self, name, delete_history):
+        self.db.execute("DELETE FROM groups WHERE name=?", (name,))
+        if delete_history:
+            self.db.execute("DELETE FROM messages WHERE conv=?", (name,))
+        self.db.commit()
+
+    # messages
+    def add_message(self, conv, direction, sender, text, snr=None, status=""):
+        cur = self.db.execute(
+            "INSERT INTO messages(conv,direction,sender,text,utc,snr,status) VALUES (?,?,?,?,?,?,?)",
+            (conv, direction, sender, text, time.time(), snr, status))
+        self.db.commit()
+        return cur.lastrowid
+
+    def messages(self, conv, limit=500):
+        rows = self.db.execute(
+            "SELECT * FROM messages WHERE conv=? ORDER BY utc DESC LIMIT ?", (conv, limit)).fetchall()
+        return list(reversed(rows))
+
+    def set_status(self, mid, status):
+        self.db.execute("UPDATE messages SET status=? WHERE id=?", (status, mid))
+        self.db.commit()
+
+    def mark_heard_by(self, conv, call, since):
+        """Add call to heard_by on my latest outgoing message in conv."""
+        row = self.db.execute(
+            "SELECT id, heard_by FROM messages WHERE conv=? AND direction='out' AND utc>=? "
+            "ORDER BY utc DESC LIMIT 1", (conv, since)).fetchone()
+        if not row:
+            return None
+        names = [n for n in row["heard_by"].split(",") if n]
+        if call not in names:
+            names.append(call)
+            self.db.execute("UPDATE messages SET heard_by=? WHERE id=?", (",".join(names), row["id"]))
+            self.db.commit()
+        return row["id"]
+
+    def unread_since(self, conv, since):
+        return self.db.execute(
+            "SELECT COUNT(*) FROM messages WHERE conv=? AND direction='in' AND utc>?",
+            (conv, since)).fetchone()[0]
+
+    def search(self, text):
+        return self.db.execute(
+            "SELECT * FROM messages WHERE text LIKE ? OR sender LIKE ? ORDER BY utc DESC LIMIT 200",
+            ("%" + text + "%", "%" + text + "%")).fetchall()
