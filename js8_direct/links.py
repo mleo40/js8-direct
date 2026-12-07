@@ -87,6 +87,22 @@ class Links:
         return {"snr": None if snr == NO_SNR and v["snr"] is None else snr,
                 "utc": v["utc"], "reverse": reverse, "score": score}
 
+    def mailboxes(self, target, candidates, now=None):
+        """Stations that could hold mail for target: any report (of any age)
+        linking them to target, and I can reach them now. Best first."""
+        me = self.me()
+        now = now or time.time()
+        out = []
+        for r in candidates:
+            if r in (me, target):
+                continue
+            ties = [v for v in (self.mem.get((r, target)), self.mem.get((target, r))) if v]
+            reach = self.leg(me, r, now)
+            if ties and reach:
+                out.append({"call": r, "to_relay": reach,
+                            "last_tie": max(v["utc"] for v in ties)})
+        return sorted(out, key=lambda x: (-x["to_relay"]["score"], -x["last_tie"]))
+
     def relays(self, target, candidates, now=None):
         """Best relays to reach target, best first.
         Each: {"call", "to_relay": leg(me->relay), "to_target": leg(relay->target), "score"}."""

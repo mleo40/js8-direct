@@ -184,12 +184,12 @@ class Window(Adw.ApplicationWindow):
 
         # relay suggestion: shown when a contact hasn't been heard lately
         self.relay = Gtk.Revealer()
-        rb = Gtk.Box(spacing=6, margin_start=8, margin_end=8, margin_top=4)
+        rb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4,
+                     margin_start=8, margin_end=8, margin_top=4)
         rb.add_css_class("relay")
-        self.relay_lbl = Gtk.Label(xalign=0, hexpand=True, wrap=True, margin_start=8,
-                                   margin_top=4, margin_bottom=4)
+        self.relay_lbl = Gtk.Label(xalign=0, wrap=True, margin_start=8, margin_end=8, margin_top=6)
         rb.append(self.relay_lbl)
-        self.relay_btns = Gtk.Box(spacing=6, valign=Gtk.Align.CENTER, margin_end=4)
+        self.relay_btns = Gtk.Box(spacing=6, halign=Gtk.Align.END, margin_end=4, margin_bottom=4)
         rb.append(self.relay_btns)
         self.relay.set_child(rb)
         box.append(self.relay)
@@ -625,8 +625,11 @@ class Window(Adw.ApplicationWindow):
         c = None if is_group else s.contact(name)
         title = name + (" · " + c["label"] if c and c["label"] else "")
         self.conv_title.set_label(title)
-        route = None if is_group else self.app.engine.route.get(name)
-        self.to_chip.set_label("To: %s" % name + (" via %s" % route if route else ""))
+        e = self.app.engine
+        route = None if is_group else e.route.get(name)
+        box = None if is_group else e.mailbox.get(name)
+        self.to_chip.set_label("To: %s" % name + (" via %s" % route if route else "")
+                               + (" (mail at %s)" % box if box else ""))
         self.entry.set_placeholder_text("Message %s" % name)
         self.mail_btn.set_visible(not is_group)
         self.refresh_relay()
@@ -663,8 +666,13 @@ class Window(Adw.ApplicationWindow):
                     st = "Automatic reply"
                 elif st == "sent":
                     st = "Sent"
+                elif st == "held":
+                    st = "Held"
+                elif st == "picked up":
+                    st = "Picked up"
                 if via:
-                    st = ("via %s · " % via) + (st or "")
+                    where = ("left at %s" % via[5:]) if via.startswith("mail:") else ("via %s" % via)
+                    st = where + " · " + (st or "")
                 ml.set_label(_fmt_time(m["utc"]) + (" · " + st.rstrip(" ·") if st else ""))
                 b.append(ml)
             self.msg_list.append(b)
@@ -676,7 +684,7 @@ class Window(Adw.ApplicationWindow):
         name = self.current
         info = e.relay_info(name) if name and not name.startswith("@") else None
         self._clear(self.relay_btns)
-        if not info or not (info["stale"] or info["route"]):
+        if not info or not (info["stale"] or info["route"] or info["mailbox"]):
             self.relay.set_reveal_child(False)
             return
 
@@ -695,7 +703,11 @@ class Window(Adw.ApplicationWindow):
             return ", ".join(parts)
 
         heard = ("Not heard for %s." % _ago(info["ago"])) if info["ago"] is not None else "Not heard yet."
-        if info["route"]:
+        boxes = info["mailboxes"]
+        if info["mailbox"]:
+            text = "Leaving mail at %s. %s gets it when they check in there." % (info["mailbox"], name)
+            btn("Send direct", lambda: e.set_mailbox(name, None))
+        elif info["route"]:
             text = "Sending via %s." % info["route"]
             btn("Send direct", lambda: e.set_route(name, None))
         elif info["options"]:
@@ -711,6 +723,14 @@ class Window(Adw.ApplicationWindow):
                 text += " Also: " + ", ".join(x["call"] for x in info["options"][1:]) + "."
             btn("Send via %s" % r, lambda: e.set_route(name, r), suggested=True)
             btn("Ask %s first" % r, lambda: e.ask_relay(r, name))
+            if boxes:
+                m = boxes[0]["call"]
+                btn("Leave at %s" % m, lambda: e.set_mailbox(name, m))
+        elif boxes:
+            m = boxes[0]["call"]
+            text = "%s No relay now. %s has been in touch with them; it can hold mail." % (heard, m)
+            btn("Leave at %s" % m, lambda: e.set_mailbox(name, m), suggested=True)
+            btn("Ask contacts", lambda: e.ask_around(name))
         else:
             text = "%s No known relay yet." % heard
             btn("Ask contacts", lambda: e.ask_around(name))

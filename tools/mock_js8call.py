@@ -64,6 +64,13 @@ def transmit(text):
             time.sleep(3)
             directed("W1ABC", MYCALL, " MSG", "%s FROM %s%s" % (
                 body, frm, " NEXT MSG ID %d" % nxt if nxt else ""), -12)
+    elif len(words) >= 3 and words[1].startswith("MSG") and words[2].startswith("TO:"):
+        # mailbox stores it and ACKs; the recipient collects it a little later
+        box, dest, body = to, words[2][3:], " ".join(words[3:])
+        time.sleep(3)
+        directed(box, MYCALL, " ACK", "", -12)
+        time.sleep(8)
+        directed(box, dest, " MSG", "%s FROM %s" % (body, MYCALL), -12)
     elif text.count(">") == 2:  # RELAY>TO>TEXT: relay passes it on, the ACK comes back
         relay, dest, body = text.split(">", 2)
         time.sleep(3)

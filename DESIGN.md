@@ -53,6 +53,10 @@ known stations. No random contacts.
   `QUERY MSGS` (MAIL? button). "Pick up" sends `QUERY MSG <id>` and keeps
   collecting while the mailbox says more is waiting. Mail from a contact goes
   to their chat; from anyone else, to "Calling you".
+- Leaving mail: "Leave at" sends `MAILBOX MSG TO:CALL TEXT`. The mailbox
+  stores it and ACKs ("Held"); when the recipient collects it we may overhear
+  the hand-over ("Picked up"). Suggested mailboxes are contacts with any
+  report linking them to the recipient (any age) that I can reach now.
 
 ## Screens
 
@@ -79,7 +83,7 @@ known stations. No random contacts.
 | Contacts-only replies | `STATION.SET_AUTOREPLY_CONFIRMATION`, `STATION.AUTOREPLY_CONFIRM_REQUEST` / `RESPONSE` |
 | Groups | `STATION.SET_GROUPS` |
 | Relays | `RELAY>CALL>TEXT`, `QUERY CALL CALL?` (in `TX.SEND_MESSAGE`) |
-| Mail | `QUERY MSGS`, `QUERY MSG <id>` (in `TX.SEND_MESSAGE`) |
+| Mail | `QUERY MSGS`, `QUERY MSG <id>`, `MSG TO:CALL` (in `TX.SEND_MESSAGE`) |
 | Startup state | `STATION.GET_CONFIG`, `RX.GET_CALL_ACTIVITY` |
 | JS8Call needs attention | `WINDOW.GET_DIALOGS` (our patch), `WINDOW.RAISE` |
 
@@ -87,5 +91,5 @@ On/off values are sent as the strings `"true"` / `"false"`.
 
 ## Later
 
-Leaving mail at a relay (`MSG TO:`), templates, alerts, signal history, contact
+Templates, alerts, signal history, contact
 sharing, export, LAN web view.

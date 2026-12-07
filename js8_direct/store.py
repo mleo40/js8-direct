@@ -128,6 +128,13 @@ class Store:
         self.db.execute("UPDATE messages SET status=? WHERE id=?", (status, mid))
         self.db.commit()
 
+    def find_left(self, conv, via, text):
+        """Newest mail I left for conv at a mailbox, not yet picked up."""
+        row = self.db.execute(
+            "SELECT id FROM messages WHERE conv=? AND direction='out' AND via=? AND text=? "
+            "AND status != 'picked up' ORDER BY utc DESC LIMIT 1", (conv, via, text)).fetchone()
+        return row["id"] if row else None
+
     def mark_heard_by(self, conv, call, since):
         """Add call to heard_by on my latest outgoing message in conv."""
         row = self.db.execute(

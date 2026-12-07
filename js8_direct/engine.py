@@ -88,6 +88,8 @@ class Engine:
         self.group_query = None                        # (group, cmd, time) of my last group query
         self.links = Links(store, lambda: base_call(self.mycall))
         self.route = {}                                # contact -> relay chosen for sending
+        self.mailbox = {}                              # contact -> station to leave mail at
+        self.left = {}                                 # mailbox -> [(message id, time)] awaiting its ACK
         self.asked = {}                                # call -> (kind, target, time) for QUERY CALL / MSGS
         self.mail = collections.OrderedDict()          # mailbox -> {"id", "more", "utc"}
         self.picking = set()                           # mailboxes we are collecting from
@@ -139,7 +141,12 @@ class Engine:
         if not text:
             return None
         relay = None if conv.startswith("@") else self.route.get(conv)
-        if relay:
+        box = None if conv.startswith("@") or text in QUICK_CMDS else self.mailbox.get(conv)
+        if box:
+            # Store and forward: box keeps it until conv asks (QUERY MSGS / heartbeat)
+            wire = "%s MSG TO:%s %s" % (box, conv, text)
+            relay = None
+        elif relay:
             # Two-hop relay: the relay forwards it, the recipient's ACK comes back through it
             wire = "%s>%s>%s" % (relay, conv, text)
         elif conv.startswith("@") or text in QUICK_CMDS:
@@ -149,7 +156,10 @@ class Engine:
             # answers with an automatic ACK (plain directed text gets none).
             wire = "%s>%s" % (conv, text)
         self.send("TX.SEND_MESSAGE", wire)
-        mid = self.store.add_message(conv, "out", self.mycall, text, status="queued", via=relay or "")
+        via = ("mail:" + box) if box else (relay or "")
+        mid = self.store.add_message(conv, "out", self.mycall, text, status="queued", via=via)
+        if box:
+            self.left.setdefault(box, []).append((mid, time.time()))
         if conv.startswith("@") and text in QUICK_CMDS and text != "73":
             self.group_query = (conv, text, time.time())
         self.pending.append(mid)
@@ -181,13 +191,24 @@ class Engine:
         cands = [r["call"] for r in self.store.contacts()]
         return {"ago": ago, "stale": ago is None or ago > RELAY_AFTER,
                 "route": self.route.get(target),
-                "options": self.links.relays(target, cands)[:3]}
+                "mailbox": self.mailbox.get(target),
+                "options": self.links.relays(target, cands)[:3],
+                "mailboxes": self.links.mailboxes(target, cands)[:3]}
 
     def set_route(self, target, relay):
+        self.mailbox.pop(target, None)
         if relay:
             self.route[target] = relay
         else:
             self.route.pop(target, None)
+        self._changed("conv:" + target)
+
+    def set_mailbox(self, target, box):
+        self.route.pop(target, None)
+        if box:
+            self.mailbox[target] = box
+        else:
+            self.mailbox.pop(target, None)
         self._changed("conv:" + target)
 
     def _query(self, call, kind, target, wire):
@@ -371,6 +392,15 @@ class Engine:
         """Answers to my QUERY CALL / QUERY MSGS / QUERY MSG. True if handled."""
         if not to_me:
             return False
+        word = cmd or body.split(" ")[0]
+        if word == "ACK" and self.left.get(frm):
+            # the mailbox stored what I left there
+            mid, _ = self.left[frm].pop(0)
+            if not self.left[frm]:
+                del self.left[frm]
+            self.store.set_status(mid, "held")
+            self._changed("conv:*")
+            return True
         m = MAILID_RE.search(body)
         if m and not MAIL_RE.match(body):
             # "YES MSG ID 42 +2" or a heartbeat ACK announcing mail
@@ -378,7 +408,6 @@ class Engine:
             self.mail.move_to_end(frm)
             self._changed("mail")
             return cmd not in HB_CMDS and cmd != "HEARTBEAT SNR"
-        word = cmd or body.split(" ")[0]
         if word == "NO" and self._asked(frm, "mail"):
             self.mail.pop(frm, None)
             self.picking.discard(frm)
@@ -434,6 +463,17 @@ class Engine:
             return
         self._learn(frm, to, cmd, raw, snr, last_hop)
         to_me = base_call(to) == me and me
+        if not to_me and cmd == "MSG":
+            mm = MAIL_RE.match(body)
+            if mm and base_call(mm.group(2)) == me:
+                # a mailbox handing over mail I left there
+                conv = base_call(to)
+                mid = self.store.find_left(conv, "mail:" + frm, mm.group(1).strip())
+                if mid:
+                    self.store.set_status(mid, "picked up")
+                    self._changed("conv:" + conv)
+                    self._notice("%s picked up your mail at %s" % (conv, frm))
+                return
         if origin == me and not to_me:
             # a relay passing on my message: it heard me
             conv = base_call(to)
