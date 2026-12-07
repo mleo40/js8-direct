@@ -22,10 +22,16 @@ known stations. No random contacts.
 - Messages to a contact are sent in one-hop relay form (`CALL>TEXT`). They are
   checksummed and the recipient's JS8Call answers with an automatic ACK, which
   shows as "Heard by". Plain directed text gets no ACK. Group messages get none.
-- Our JS8Call build carries two patches (`patches/`): its own auto-reply
-  confirmation popup appears only if no API client answers within 3 seconds,
-  and it starts minimized when `JS8_START_MINIMIZED` is set, so it doesn't
-  cover JS8 Direct. Open it from the dock for the waterfall or its errors.
+- Our JS8Call build carries three patches (`patches/`):
+  - its auto-reply confirmation popup appears only if no API client answers
+    within 3 seconds
+  - it starts minimized when `JS8_START_MINIMIZED` is set
+  - `WINDOW.GET_DIALOGS` lists its open message boxes, and `WINDOW.RAISE`
+    also un-minimizes
+- JS8Call runs on X11 (XWayland) and opens before JS8 Direct, so it stays
+  behind. When it has an error box open, JS8 Direct shows a banner with a
+  "Show JS8Call" button (also in Settings). On Wayland, GNOME won't let it
+  come forward.
 - JS8Call 3.0.3 (Qt 6) lists sound cards by PipeWire node, not ALSA name. The
   launcher finds the nodes of the ET_AUDIO card (`pw-dump`) and saves them as
   JS8Call's input and output.
@@ -55,6 +61,7 @@ known stations. No random contacts.
 | Contacts-only replies | `STATION.SET_AUTOREPLY_CONFIRMATION`, `STATION.AUTOREPLY_CONFIRM_REQUEST` / `RESPONSE` |
 | Groups | `STATION.SET_GROUPS` |
 | Startup state | `STATION.GET_CONFIG`, `RX.GET_CALL_ACTIVITY` |
+| JS8Call needs attention | `WINDOW.GET_DIALOGS` (our patch), `WINDOW.RAISE` |
 
 On/off values are sent as the strings `"true"` / `"false"`.
 

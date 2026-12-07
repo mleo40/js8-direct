@@ -1,0 +1,51 @@
+--- a/JS8_Mainwindow/networkMessage.cpp
++++ b/JS8_Mainwindow/networkMessage.cpp
+@@ -8,6 +8,9 @@
+ 
+ #include "JS8_UI/mainwindow.h"
+ 
++#include <QApplication>
++#include <QMessageBox>
++
+ /**
+  * @brief Processes an incoming API network message
+  * This function acts as the primary router for the JS8Call API. It handles
+@@ -907,6 +910,9 @@
+      * NOTE: Some OSes block this from happening
+      */
+     if (type == "WINDOW.RAISE") {
++        // JS8 Direct: also bring the window back when it is minimized
++        if (isMinimized())
++            showNormal();
+         setWindowState(Qt::WindowActive);
+         activateWindow();
+         raise();
+@@ -914,6 +920,28 @@
+     }
+ 
+     qCDebug(mainwindow_js8) << "Unable to process networkMessage:" << type;
++    /** @brief WINDOW.GET_DIALOGS: Lists the message boxes that are open
++     * (sound or rig errors and the like), so a client can tell the user
++     * when JS8Call is waiting for an answer. (JS8 Direct)
++     */
++    if (type == "WINDOW.GET_DIALOGS") {
++        QVariantList dialogs;
++        for (auto *w : QApplication::topLevelWidgets()) {
++            auto *box = qobject_cast<QMessageBox *>(w);
++            if (!box || !box->isVisible())
++                continue;
++            dialogs.append(QVariantMap{
++                {"TITLE", box->windowTitle()},
++                {"TEXT", box->text()},
++                {"INFO", box->informativeText()},
++                {"DETAIL", box->detailedText()}});
++        }
++        sendNetworkMessage("WINDOW.DIALOGS", "", {
++            {"_ID", id},
++            {"DIALOGS", dialogs}});
++        return;
++    }
++
+     /** @} */ // end of WINDOW Commands
+     /** @} */ // end of API
+ }

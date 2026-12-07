@@ -26,6 +26,7 @@ CSS = b"""
 .tx-on { color: @error_color; font-weight: bold; }
 .request { background: alpha(@warning_bg_color, 0.25); }
 .chip { border: 1px solid alpha(@window_fg_color, 0.2); border-radius: 6px; padding: 2px 8px; }
+.attention { background: alpha(@warning_bg_color, 0.35); border-radius: 6px; }
 """
 
 
@@ -39,7 +40,6 @@ class Window(Adw.ApplicationWindow):
         self.set_default_size(1000, 680)
         self.app = app
         self.current = None
-        self.last_read = {}
         self._refresh_pending = set()
         self._refresh_scheduled = False
 
@@ -52,6 +52,19 @@ class Window(Adw.ApplicationWindow):
         lbl.add_css_class("dim-label")
         self.offline.set_child(lbl)
         root.append(self.offline)
+
+        # JS8Call has a message box open (sound or rig error, ...)
+        self.attention = Gtk.Revealer()
+        bar = Gtk.Box(spacing=8, margin_start=12, margin_end=8, margin_top=4, margin_bottom=4)
+        bar.add_css_class("attention")
+        bar.append(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
+        self.attention_lbl = Gtk.Label(xalign=0, hexpand=True, wrap=True)
+        bar.append(self.attention_lbl)
+        show = Gtk.Button(label="Show JS8Call", valign=Gtk.Align.CENTER)
+        show.connect("clicked", lambda _b: self.app.engine.show_js8call())
+        bar.append(show)
+        self.attention.set_child(bar)
+        root.append(self.attention)
 
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, vexpand=True)
         self.stack.add_named(self._chat_page(), "chat")
@@ -201,7 +214,7 @@ class Window(Adw.ApplicationWindow):
 
     def open_conversation(self, name):
         self.current = name
-        self.last_read[name] = time.time()
+        self.app.store.mark_read(name)
         self.details.set_reveal_child(False)
         self.conv_stack.set_visible_child_name("conv")
         self.refresh_conversation()
@@ -381,6 +394,12 @@ class Window(Adw.ApplicationWindow):
         port_spin.set_valign(Gtk.Align.CENTER)
         port_row.add_suffix(port_spin)
         grp3.add(port_row)
+        js8_row = Adw.ActionRow(title="JS8Call window",
+                                subtitle="Waterfall, audio levels and JS8Call's own settings")
+        js8_btn = Gtk.Button(label="Show JS8Call", valign=Gtk.Align.CENTER)
+        js8_btn.connect("clicked", lambda _b: self.app.engine.show_js8call())
+        js8_row.add_suffix(js8_btn)
+        grp3.add(js8_row)
         page.add(grp3)
         win.add(page)
 
@@ -409,12 +428,14 @@ class Window(Adw.ApplicationWindow):
         if any(p.startswith("conv:") for p in pending) or pending & {"contacts", "requests"}:
             self.refresh_sidebar()
         if self.current and ("conv:" + self.current in pending or "conv:*" in pending):
-            self.last_read[self.current] = time.time()
+            self.app.store.mark_read(self.current)
             self.refresh_conversation()
         if "contacts" in pending and self.details.get_reveal_child():
             self.refresh_details()
         if "monitor" in pending:
             self.refresh_monitor()
+        if pending & {"dialogs", "connection"}:
+            self.refresh_attention()
         if pending & {"contacts", "station"} and self.stack.get_visible_child_name() == "map":
             self.mapview.refresh()
         return False
@@ -425,6 +446,17 @@ class Window(Adw.ApplicationWindow):
         self.refresh_monitor()
         if self.current:
             self.refresh_conversation()
+
+    def refresh_attention(self):
+        d = self.app.engine.dialogs
+        if d:
+            first = d[0]
+            text = first["TEXT"] or first["TITLE"]
+            if first["INFO"]:
+                text += ": " + first["INFO"]
+            more = " (and %d more)" % (len(d) - 1) if len(d) > 1 else ""
+            self.attention_lbl.set_label("JS8Call needs attention. %s%s" % (text, more))
+        self.attention.set_reveal_child(bool(d))
 
     def refresh_header(self):
         e, s = self.app.engine, self.app.store
@@ -487,7 +519,7 @@ class Window(Adw.ApplicationWindow):
         def unread(name):
             if name == self.current:
                 return 0
-            return s.unread_since(name, self.last_read.get(name, 0))
+            return s.unread_since(name, s.last_read(name))
 
         if e.requests:
             section("Calling you")

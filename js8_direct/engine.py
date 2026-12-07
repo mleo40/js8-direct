@@ -58,6 +58,7 @@ class Engine:
         self.requests = collections.OrderedDict()     # call -> (text, utc, snr)
         self.ignored = set()
         self.pending = []                              # message ids queued
+        self.dialogs = []                              # JS8Call message boxes now open
         self.group_query = None                        # (group, cmd, time) of my last group query
 
     def _changed(self, what):
@@ -66,6 +67,9 @@ class Engine:
     # connection -----------------------------------------------------------
     def on_connection(self, up):
         self.connected = up
+        if not up and self.dialogs:
+            self.dialogs = []
+            self._changed("dialogs")
         if up:
             for t in ("STATION.GET_CALLSIGN", "STATION.GET_GRID", "RIG.GET_FREQ",
                       "RX.GET_CALL_ACTIVITY", "STATION.VERSION"):
@@ -123,9 +127,14 @@ class Engine:
 
     def poll(self):
         """Called every few seconds by the UI."""
-        if self.connected and (self.pending or self.ptt):
-            self.send("TX.GET_QUEUE_DEPTH")
+        if self.connected:
+            if self.pending or self.ptt:
+                self.send("TX.GET_QUEUE_DEPTH")
+            self.send("WINDOW.GET_DIALOGS")  # our JS8Call patch; others ignore it
         return True
+
+    def show_js8call(self):
+        self.send("WINDOW.RAISE")
 
     def accept_request(self, call, label=""):
         self.store.add_contact(call, label)
@@ -150,6 +159,12 @@ class Engine:
         elif t == "STATION.GRID":
             self.mygrid = gridmod.normalize(v)
             self._changed("station")
+        elif t == "WINDOW.DIALOGS":
+            dialogs = [{k: (d.get(k) or "").strip() for k in ("TITLE", "TEXT", "INFO")}
+                       for d in (p.get("DIALOGS") or []) if isinstance(d, dict)]
+            if dialogs != self.dialogs:
+                self.dialogs = dialogs
+                self._changed("dialogs")
         elif t == "STATION.CONFIG":
             self.config = p
             self._changed("station")

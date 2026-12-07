@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS messages (
   text TEXT, utc REAL, snr INTEGER, status TEXT DEFAULT '', heard_by TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS messages_conv ON messages(conv, utc);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS reads (conv TEXT PRIMARY KEY, utc REAL);
 """
 
 DEFAULTS = {"hb_interval": "30", "reply_mode": "contacts", "api_port": "2443"}
@@ -28,6 +29,11 @@ class Store:
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        if self.get("reads_init") is None:
+            # first run with saved read times: count older messages as read
+            self.db.execute("INSERT OR IGNORE INTO reads SELECT DISTINCT conv, ? FROM messages",
+                            (time.time(),))
+            self.put("reads_init", "1")
         self.db.commit()
 
     # settings
@@ -119,6 +125,14 @@ class Store:
             self.db.execute("UPDATE messages SET heard_by=? WHERE id=?", (",".join(names), row["id"]))
             self.db.commit()
         return row["id"]
+
+    def last_read(self, conv):
+        row = self.db.execute("SELECT utc FROM reads WHERE conv=?", (conv,)).fetchone()
+        return row["utc"] if row else 0
+
+    def mark_read(self, conv, when=None):
+        self.db.execute("INSERT OR REPLACE INTO reads VALUES (?,?)", (conv, when or time.time()))
+        self.db.commit()
 
     def unread_since(self, conv, since):
         return self.db.execute(

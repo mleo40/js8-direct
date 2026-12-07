@@ -119,8 +119,11 @@ start_js8call() {
     prime_rigctld_conn 2>/dev/null || true
   fi
   prepare_config
-  # Minimized (our JS8Call patch), so it doesn't cover JS8 Direct
-  JS8_START_MINIMIZED=1 nohup "$JS8CALL" -r "$INSTANCE" >/dev/null 2>&1 &
+  # X11 (XWayland): GNOME on Wayland won't let JS8Call bring itself back to
+  # the front, so JS8 Direct's "Show JS8Call" button would do nothing there.
+  # JS8 Direct opens after it, so JS8Call stays behind. JS8_START_MINIMIZED
+  # (our patch) minimizes it where the desktop allows that.
+  QT_QPA_PLATFORM=xcb JS8_START_MINIMIZED=1 nohup "$JS8CALL" -r "$INSTANCE" >/dev/null 2>&1 &
   wait_for_api
 }
 
