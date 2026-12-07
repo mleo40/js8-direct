@@ -53,3 +53,8 @@ contacts and a group for trying `--mock`.
 
 - `~/.config/JS8Call - Direct.ini`: JS8Call 3.0.3 settings, copied from ETC's on first run
 - `~/.local/share/js8-direct/js8-direct.db`: contacts, groups and saved chats
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE). JS8Call is also GPL-3.0; our build and its
+patches are in `tools/` and `patches/`.
