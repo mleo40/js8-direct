@@ -5,19 +5,26 @@ A simple JS8 chat app for known contacts and groups. Built for EmComm Tools
 
 ## Install
 
-The install file is in [release/](release/) (about 63 MB, with its SHA-256).
-Copy it to the ETC machine, then:
+On the ETC machine:
 
 ```
-sha256sum -c js8-direct-0.1.0-amd64.tar.gz.sha256
-tar xzf js8-direct-0.1.0-amd64.tar.gz
-cd js8-direct-0.1.0-amd64
+git clone https://github.com/mleo40/js8-direct.git
+cd js8-direct
 sudo ./install.sh
 ```
 
-This installs JS8Call 3.0.3 (Debian 12 build) to `/opt/js8call-3.0.3`,
+This installs JS8Call 3.0.3 (our Debian 12 build) to `/opt/js8call-3.0.3`,
 JS8 Direct to `/opt/js8-direct`, the `js8-direct` command and an app grid
-entry. Nothing is downloaded. ETC's JS8Call 2.2.0 is not touched.
+entry. ETC's JS8Call 2.2.0 is not touched.
+
+JS8Call is not in git. `install.sh` downloads it (about 64 MB) from the
+[js8call-3.0.3-deb12 release](https://github.com/mleo40/js8-direct/releases/tag/js8call-3.0.3-deb12)
+and checks its SHA-256. It is skipped when already installed.
+
+Offline: copy `js8call-3.0.3-deb12.tar.gz` next to `install.sh` first (or
+`sudo ./install.sh --js8call FILE`).
+
+Update: `git pull && sudo ./install.sh`
 
 On a live session the install is gone after shutdown, like any live change.
 
@@ -38,8 +45,9 @@ contacts and a group for trying `--mock`.
 
 ## Build
 
-- `tools/make-release.sh [js8call-3.0.3-deb12.tar.gz]` makes the release file in `dist/`.
 - `tools/build-js8call-deb12.sh` builds the JS8Call 3.0.3 bundle in a Debian 12 container.
+  After a rebuild, upload it to the release and update `JS8CALL_SHA256` in `install.sh`.
+- `tools/make-release.sh [js8call-3.0.3-deb12.tar.gz]` makes a one-file offline bundle in `dist/`.
 
 ## Files
 
