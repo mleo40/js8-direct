@@ -1,0 +1,19 @@
+diff --git a/JS8_Mainwindow/networkMessage.cpp b/JS8_Mainwindow/networkMessage.cpp
+index dbba5b05..9c80dc4b 100644
+--- a/JS8_Mainwindow/networkMessage.cpp
++++ b/JS8_Mainwindow/networkMessage.cpp
+@@ -942,6 +942,14 @@ if(type == "STATION.SET_SPOT") {
+         return;
+     }
+ 
++    /** @brief WINDOW.CLOSE: Closes JS8Call the same way as its close
++     * button, so settings are saved and the radio is released. (JS8 Direct)
++     */
++    if (type == "WINDOW.CLOSE") {
++        QTimer::singleShot(0, this, &QWidget::close);
++        return;
++    }
++
+     /** @} */ // end of WINDOW Commands
+     /** @} */ // end of API
+ }

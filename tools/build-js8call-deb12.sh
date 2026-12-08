@@ -47,8 +47,11 @@ cd $B
 [ -d JS8Call-improved ] || git clone -q https://github.com/JS8Call-improved/JS8Call-improved.git
 cd JS8Call-improved && git checkout -q -f v3.0.3
 # JS8 Direct patches (copy the repo's patches/ folder next to this script)
+# (applied in name order; a patch that doesn't apply stops the build)
 for p in $B/patches/*.patch; do
-  [ -e "$p" ] && git apply "$p" && echo "applied $(basename "$p")"
+  [ -e "$p" ] || continue
+  git apply "$p"
+  echo "applied $(basename "$p")"
 done
 if [ ! -d build ]; then
   mkdir build && cd build

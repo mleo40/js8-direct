@@ -878,5 +878,6 @@ class App(Adw.Application):
 
     def do_shutdown(self):
         if self.client:
+            self.client.send("WINDOW.CLOSE")  # JS8Call closes with us
             self.client.close()
         Adw.Application.do_shutdown(self)

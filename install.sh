@@ -22,7 +22,7 @@ DESKTOP=/usr/share/applications/${APP_ID}.desktop
 ICON=/usr/share/icons/hicolor/scalable/apps/${APP_ID}.svg
 JS8CALL_FILE=js8call-3.0.3-deb12.tar.gz
 JS8CALL_URL=https://github.com/mleo40/js8-direct/releases/download/js8call-3.0.3-deb12/${JS8CALL_FILE}
-JS8CALL_SHA256=02b8828f1a0da1f5b09d9366aba963020829276e9180c598d309af5555acb460
+JS8CALL_SHA256=276dbdad62342e6b9c7024be8025a699f317526d456c38897f3a8d88d2206a87
 JS8_BUNDLE=""
 [ -f "$SRC/$JS8CALL_FILE" ] && JS8_BUNDLE="$SRC/$JS8CALL_FILE"
 
